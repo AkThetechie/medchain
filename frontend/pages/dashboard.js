@@ -46,8 +46,15 @@ export default function Dashboard() {
       ws.onmessage = (msg) => {
         try {
           const parsed = JSON.parse(msg.data);
-          const ev = parsed.data || parsed;
-          setEvents(prev => [{ ...ev, id: Date.now(), ts: new Date() }, ...prev].slice(0, 30));
+          let ev = {};
+          if (parsed.type === 'shipment_update' && parsed.data) {
+            ev = { ...parsed.data, type: parsed.data.type || parsed.data.status || 'UPDATE' };
+          } else {
+            ev = { ...parsed, type: parsed.type || 'UPDATE' };
+          }
+          ev.id = Date.now();
+          ev.ts = new Date();
+          setEvents(prev => [ev, ...prev].slice(0, 30));
         } catch (e) {}
       };
       ws.onclose = () => setTimeout(() => connectWS(token), 3000);
@@ -100,6 +107,7 @@ export default function Dashboard() {
     { icon: '📡', label: 'IoT Sensors',       path: '/monitoring',     page: 'monitoring', show: true },
     { section: 'Analytics', show: role === 'admin' },
     { icon: '📊', label: 'Analytics',         path: '/analytics',      page: 'analytics',  show: role === 'admin' },
+    { icon: '💰', label: 'Payments',           path: '/payments',       page: 'payments',   show: true },
   ];
 
   return (
@@ -249,6 +257,11 @@ export default function Dashboard() {
               <div className="qa-icon">📡</div>
               <div className="qa-label">IoT Sensors</div>
               <div className="qa-sub">Temperature live</div>
+            </div>
+            <div className="qa-btn" onClick={() => navigate('/payments','payments')}>
+              <div className="qa-icon">💰</div>
+              <div className="qa-label">Payments</div>
+              <div className="qa-sub">Escrow & releases</div>
             </div>
             {role === 'admin' && (
               <div className="qa-btn" onClick={() => navigate('/admin','admin')}>

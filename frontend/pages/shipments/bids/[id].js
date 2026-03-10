@@ -10,6 +10,8 @@ export default function ShipmentBids() {
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState('');
   const [msg, setMsg] = useState('');
+  const [payment, setPayment] = useState(null);
+  const [escrowLoading, setEscrowLoading] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -28,6 +30,11 @@ export default function ShipmentBids() {
       ]);
       if (shipRes.ok) { const d = await shipRes.json(); setShipment(d.data || d.shipment || d); }
       if (bidsRes.ok) { const d = await bidsRes.json(); setBids(d.bids || []); }
+      // Fetch payment status
+      try {
+        const payRes = await fetch(`http://localhost:5000/api/payments/${id}`, { headers: { Authorization: `Bearer ${token}` } });
+        if (payRes.ok) { const d = await payRes.json(); setPayment(d.payment); }
+      } catch(e) {}
     } catch (e) {}
     finally { setLoading(false); }
   }
@@ -193,6 +200,90 @@ export default function ShipmentBids() {
           </div>
         ))}
       </div>
+
+        {/* ESCROW PAYMENT SECTION */}
+        {bids.find(b => b.status === 'accepted') && !payment && (
+          <div style={{background:'rgba(251,191,36,0.06)',border:'1px solid rgba(251,191,36,0.2)',borderRadius:'14px',padding:'22px',marginTop:'16px'}}>
+            <div style={{fontFamily:'Syne,sans-serif',fontSize:'16px',fontWeight:'700',color:'#fbbf24',marginBottom:'8px'}}>🔒 Lock Payment in Escrow</div>
+            <div style={{fontSize:'13px',color:'#64748b',marginBottom:'16px'}}>Transport provider accepted. Lock the bid amount in blockchain escrow — it will auto-release when both parties confirm delivery.</div>
+            <div style={{background:'rgba(255,255,255,0.03)',border:'1px solid rgba(255,255,255,0.07)',borderRadius:'10px',padding:'14px',marginBottom:'16px'}}>
+              {bids.filter(b => b.status === 'accepted').map((b,i) => (
+                <div key={i} style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+                  <div>
+                    <div style={{fontSize:'13px',color:'#e2e8f0',fontWeight:'500'}}>🚚 {b.transportFirmName}</div>
+                    <div style={{fontSize:'11px',color:'#64748b',marginTop:'2px'}}>{b.vehicleType} • {b.estimatedDays} days</div>
+                  </div>
+                  <div style={{fontFamily:'Syne,sans-serif',fontSize:'22px',fontWeight:'700',color:'#10b981'}}>₹{b.price?.toLocaleString()}</div>
+                </div>
+              ))}
+            </div>
+            <button
+              disabled={escrowLoading}
+              onClick={async () => {
+                setEscrowLoading(true); setMsg('');
+                const token = localStorage.getItem('token');
+                const acceptedBid = bids.find(b => b.status === 'accepted');
+                try {
+                  const res = await fetch('http://localhost:5000/api/payments/escrow', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                    body: JSON.stringify({
+                      shipmentId: id,
+                      bidId: acceptedBid.bidId,
+                      amount: acceptedBid.price,
+                      transportFirmId: acceptedBid.transportFirmId,
+                      transportFirmName: acceptedBid.transportFirmName
+                    })
+                  });
+                  const data = await res.json();
+                  if (!res.ok) throw new Error(data.error);
+                  setMsg(`✅ ₹${acceptedBid.price?.toLocaleString()} locked in escrow!`);
+                  setPayment(data.payment);
+                  fetchData(token);
+                } catch(e) { setMsg(`❌ ${e.message}`); }
+                finally { setEscrowLoading(false); }
+              }}
+              style={{width:'100%',background:'linear-gradient(135deg,#d97706,#f59e0b)',border:'none',borderRadius:'10px',padding:'13px',fontFamily:'Syne,sans-serif',fontSize:'14px',fontWeight:'700',color:'#000',cursor:escrowLoading?'not-allowed':'pointer',opacity:escrowLoading?0.5:1,display:'flex',alignItems:'center',justifyContent:'center',gap:'8px'}}>
+              {escrowLoading ? '⏳ Locking...' : '🔒 Lock Payment in Escrow'}
+            </button>
+          </div>
+        )}
+
+        {/* PAYMENT STATUS */}
+        {payment && (
+          <div style={{background: payment.status==='released'?'rgba(16,185,129,0.08)':'rgba(251,191,36,0.06)', border:`1px solid ${payment.status==='released'?'rgba(16,185,129,0.25)':'rgba(251,191,36,0.2)'}`, borderRadius:'14px',padding:'22px',marginTop:'16px'}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'12px',flexWrap:'wrap',gap:'10px'}}>
+              <div style={{fontFamily:'Syne,sans-serif',fontSize:'15px',fontWeight:'700',color: payment.status==='released'?'#10b981':'#fbbf24'}}>
+                {payment.status==='released'?'✅ Payment Released!':'🔒 Payment in Escrow'}
+              </div>
+              <div style={{fontFamily:'Syne,sans-serif',fontSize:'22px',fontWeight:'700',color:'#10b981'}}>₹{payment.amount?.toLocaleString()}</div>
+            </div>
+            <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'10px',padding:'14px',background:'rgba(255,255,255,0.02)',borderRadius:'10px'}}>
+              <div style={{fontSize:'12px'}}>
+                <div style={{color:'#475569',marginBottom:'3px',fontSize:'11px',textTransform:'uppercase',letterSpacing:'0.8px'}}>🚚 Transport</div>
+                <div style={{color: payment.transportConfirmed?'#10b981':'#64748b',fontWeight:'500'}}>
+                  {payment.transportConfirmed ? '✅ Confirmed' : '⏳ Pending'}
+                </div>
+              </div>
+              <div style={{fontSize:'12px'}}>
+                <div style={{color:'#475569',marginBottom:'3px',fontSize:'11px',textTransform:'uppercase',letterSpacing:'0.8px'}}>🏥 Hospital</div>
+                <div style={{color: payment.hospitalConfirmed?'#10b981':'#64748b',fontWeight:'500'}}>
+                  {payment.hospitalConfirmed ? '✅ Confirmed' : '⏳ Pending'}
+                </div>
+              </div>
+            </div>
+            {payment.status === 'released' && payment.releasedAt && (
+              <div style={{marginTop:'12px',fontSize:'12px',color:'#64748b'}}>
+                Released at: {new Date(payment.releasedAt).toLocaleString('en-IN')}
+              </div>
+            )}
+            <div style={{marginTop:'12px'}}>
+              <button onClick={() => router.push('/payments')} style={{background:'rgba(255,255,255,0.05)',border:'1px solid rgba(255,255,255,0.1)',borderRadius:'8px',padding:'8px 16px',fontSize:'13px',color:'#94a3b8',cursor:'pointer',fontFamily:'DM Sans,sans-serif'}}>
+                💰 View Full Payment Details →
+              </button>
+            </div>
+          </div>
+        )}
     </>
   );
 }

@@ -97,7 +97,7 @@ export default function Shipments() {
             </div>
           ) : (
             <table>
-              <thead><tr><th>Shipment ID</th><th>Origin</th><th>Destination</th><th>Temp Limit</th><th>Current Temp</th><th>Status</th><th>Created</th></tr></thead>
+              <thead><tr><th>Shipment ID</th><th>Origin</th><th>Destination</th><th>Temp Limit</th><th>Current Temp</th><th>Status</th><th>Created</th><th>Bids</th><th>Bids</th></tr></thead>
               <tbody>
                 {filtered.map((s,i) => {
                   const sm = STATUS_META[s.status] || {color:'#94a3b8',bg:'rgba(148,163,184,0.1)',label:s.status};

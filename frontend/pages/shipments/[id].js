@@ -180,7 +180,19 @@ export default function ShipmentDetail() {
       `}</style>
 
       <div className="page">
-        <button className="back-btn" onClick={() => router.push('/shipments')}>← Back to Shipments</button>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'4px'}}>
+          <button className="back-btn" style={{padding:'0'}} onClick={() => router.push('/shipments')}>← Back to Shipments</button>
+          <div style={{display:'flex',gap:'8px'}}>
+            <button onClick={() => router.push(`/shipments/bids/${id}`)}
+              style={{background:'rgba(99,179,237,0.1)',border:'1px solid rgba(99,179,237,0.3)',borderRadius:'8px',padding:'7px 14px',fontSize:'12px',color:'#63b3ed',cursor:'pointer',fontFamily:"'DM Sans',sans-serif"}}>
+              🚚 View Bids
+            </button>
+            <button onClick={() => router.push('/payments')}
+              style={{background:'rgba(16,185,129,0.1)',border:'1px solid rgba(16,185,129,0.3)',borderRadius:'8px',padding:'7px 14px',fontSize:'12px',color:'#10b981',cursor:'pointer',fontFamily:"'DM Sans',sans-serif"}}>
+              💰 Payments
+            </button>
+          </div>
+        </div>
 
         <div className="header">
           <div>

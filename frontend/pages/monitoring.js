@@ -16,8 +16,29 @@ export default function Monitoring() {
     if (!token) { router.push('/auth/login'); return; }
     connectWS(token);
     fetchIoT(token);
+    fetchRecentEvents(token);
     return () => wsRef.current?.close();
   }, []);
+
+  async function fetchRecentEvents(token) {
+    try {
+      const res = await fetch('http://localhost:5000/api/shipments', { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) return;
+      const data = await res.json();
+      const shipments = (data.shipments || []).slice(0, 10);
+      const seedEvents = shipments.map((s, i) => ({
+        id: i + 1,
+        shipmentId: s.shipmentId,
+        type: s.status === 'TEMP_VIOLATION' ? 'TEMP_VIOLATION' : s.status === 'IN_TRANSIT' ? 'IN_TRANSIT' : s.status === 'DELIVERED' ? 'DELIVERED' : 'CREATED',
+        origin: s.origin,
+        destination: s.destination,
+        location: s.location || '',
+        temperature: s.temperature || '',
+        ts: new Date(s.updatedAt || s.createdAt)
+      }));
+      setEvents(seedEvents);
+    } catch(e) { console.error('fetchRecentEvents error:', e); }
+  }
 
   function connectWS(token) {
     try {
@@ -28,9 +49,21 @@ export default function Monitoring() {
       ws.onmessage = (msg) => {
         try {
           const parsed = JSON.parse(msg.data);
-          const ev = parsed.data || parsed;
-          setEvents(prev => [{ ...ev, id: Date.now(), ts: new Date() }, ...prev].slice(0, 100));
-        } catch (e) {}
+          console.log('WS message received:', JSON.stringify(parsed));
+          // Handle both formats
+          let ev = {};
+          if (parsed.type === 'shipment_update' && parsed.data) {
+            ev = { ...parsed.data, type: parsed.data.type || parsed.data.status || 'UPDATE' };
+          } else if (parsed.event === 'shipment_update' && parsed.data) {
+            ev = { ...parsed.data, type: parsed.data.type || 'UPDATE' };
+          } else {
+            ev = { ...parsed, type: parsed.type || 'UPDATE' };
+          }
+          ev.id = Date.now();
+          ev.ts = new Date();
+          console.log('Processed event:', ev);
+          setEvents(prev => [ev, ...prev].slice(0, 100));
+        } catch (e) { console.error('WS parse error:', e); }
       };
     } catch (e) {}
   }

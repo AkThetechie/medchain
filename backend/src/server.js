@@ -44,7 +44,15 @@ app.use('/api/auth', authRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/iot', require('./routes/iot'));
 app.use('/api/bids', authMiddleware, require('./routes/bids'));
+app.use('/api/payments', authMiddleware, require('./routes/payments'));
 app.use('/api/shipments', authMiddleware, shipmentsRouter);
+
+// Test broadcast endpoint
+app.post('/api/test/broadcast', (req, res) => {
+  const event = req.body || {};
+  global.broadcastUpdate({ ...event, type: event.type || 'UPDATE' });
+  res.json({ success: true, event });
+});
 
 const PORT = process.env.PORT || 5000;
 server.listen(PORT, () => {

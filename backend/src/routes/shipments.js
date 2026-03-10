@@ -6,41 +6,59 @@ const mongoService = require('../services/mongoService');
 // Create shipment (Manufacturer/Distributor only)
 router.post('/', async (req, res) => {
   try {
-    // Check if user is manufacturer or distributor
     if (!['manufacturer', 'distributor'].includes(req.user.role)) {
       return res.status(403).json({ error: 'Only manufacturers/distributors can create shipments' });
     }
-    
-    const { shipmentId, origin, destination, tempLimit } = req.body;
-    const result = await fabricService.createShipment(shipmentId, origin, destination, tempLimit);
-    
-    // Save with firm ID for access control
-    await mongoService.saveShipment({
-      ...result,
-      createdByFirmId: req.user.firmId,
-      createdByFirmName: req.user.firmName
+    const { shipmentId, origin, destination, tempLimit, description } = req.body;
+
+    // Step 1: Register on blockchain
+    let blockchainResult;
+    try {
+      blockchainResult = await fabricService.createShipment(shipmentId, origin, destination, tempLimit.toString());
+      console.log('✅ Shipment registered on blockchain:', shipmentId);
+    } catch(blockchainErr) {
+      console.error('❌ Blockchain registration failed:', blockchainErr.message);
+      return res.status(500).json({ success: false, error: 'Blockchain registration failed: ' + blockchainErr.message });
+    }
+
+    // Step 2: Save to MongoDB
+    const mongoose = require('mongoose');
+    await mongoose.connection.collection('shipments').insertOne({
+      shipmentId, origin, destination,
+      tempLimit: parseFloat(tempLimit),
+      status: 'CREATED',
+      description: description || '',
+      createdByFirmId: req.user.firmId?.toString(),
+      createdByFirmName: req.user.firmName,
+      location: '',
+      temperature: null,
+      createdAt: new Date(),
+      updatedAt: new Date()
     });
-    
-    global.broadcastUpdate(result);
-    
+
+    const result = { shipmentId, origin, destination, tempLimit, status: 'CREATED', description };
+    global.broadcastUpdate({ ...result, type: 'CREATED' });
     res.json({ success: true, data: result });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// Get shipment (Only authorized firms can view)
+// Get shipment - try blockchain first, fallback to MongoDB
 router.get('/:id', async (req, res) => {
   try {
     const result = await fabricService.getShipment(req.params.id);
-    
-    // Check if user's firm is authorized to view this shipment
-    // (Could be created by their firm, or recipient, etc.)
-    // For now, allow all authenticated users to view
-    
     res.json({ success: true, data: result });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    // Fallback to MongoDB
+    try {
+      const mongoose = require('mongoose');
+      const s = await mongoose.connection.collection('shipments').findOne({ shipmentId: req.params.id });
+      if (!s) return res.status(404).json({ success: false, error: 'Shipment not found' });
+      res.json({ success: true, data: s });
+    } catch (e) {
+      res.status(500).json({ success: false, error: e.message });
+    }
   }
 });
 
