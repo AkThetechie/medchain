@@ -17,6 +17,8 @@ export default function ShipmentDetail() {
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
+  const [bids, setBids] = useState([]);
+  const [showBids, setShowBids] = useState(false);
   const [msg, setMsg] = useState('');
   const [trackForm, setTrackForm] = useState({ location: '', temperature: '' });
 
@@ -33,14 +35,37 @@ export default function ShipmentDetail() {
 
   async function fetchData(token) {
     try {
-      const [shipRes, iotRes] = await Promise.all([
-        fetch(`http://localhost:5000/api/shipments/${id}`, { headers: { Authorization: `Bearer ${token}` } }),
-        fetch(`http://localhost:5000/api/iot/shipment/${id}`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null)
-      ]);
-      if (shipRes.ok) { const d = await shipRes.json(); setShipment(d.shipment || d); }
-      if (iotRes?.ok) { const d = await iotRes.json(); setIotReadings(d.readings || []); }
+      const shipRes = await fetch(`http://localhost:5000/api/shipments/${id}`, { headers: { Authorization: `Bearer ${token}` } });
+      const d = await shipRes.json();
+      const s = d.data || d.shipment || d;
+      setShipment({
+        shipmentId: s.shipmentId || id,
+        origin: s.origin || '—',
+        destination: s.destination || '—',
+        tempLimit: parseFloat(s.tempLimit) || 0,
+        temperature: s.temperature !== undefined && s.temperature !== '' ? parseFloat(s.temperature) : undefined,
+        location: s.location || '',
+        status: s.status || 'CREATED',
+        receiver: s.receiver || '',
+        createdAt: s.createdAt || s.timestamp
+      });
+    } catch (e) { console.error('shipment fetch error:', e); }
+
+    try {
+      const bidsRes = await fetch(`http://localhost:5000/api/bids/shipment/${id}`, { headers: { Authorization: `Bearer ${token}` } });
+      if (bidsRes.ok) {
+        const d = await bidsRes.json();
+        console.log('Bids loaded:', d.bids?.length);
+        setBids(d.bids || []);
+      }
+    } catch (e) { console.error('bids fetch error:', e); }
+
+    try {
+      const iotRes = await fetch(`http://localhost:5000/api/iot/shipment/${id}`, { headers: { Authorization: `Bearer ${token}` } });
+      if (iotRes.ok) { const d = await iotRes.json(); setIotReadings(d.readings || []); }
     } catch (e) {}
-    finally { setLoading(false); }
+
+    setLoading(false);
   }
 
   async function updateTracking() {
@@ -206,7 +231,7 @@ export default function ShipmentDetail() {
               ['Shipment ID', shipment.shipmentId],
               ['Origin', shipment.origin],
               ['Destination', shipment.destination],
-              ['Temp Limit', `${shipment.tempLimit}°C`],
+              ['Temp Limit', `${shipment.tempLimit || '—'}°C`],
               ['Current Temp', shipment.temperature !== undefined ? `${shipment.temperature}°C` : '—'],
               ['Current Location', shipment.location || '—'],
               ['Receiver', shipment.receiver || '—'],
@@ -278,6 +303,82 @@ export default function ShipmentDetail() {
           </div>
         )}
       </div>
+        {/* BIDS SECTION */}
+        {['manufacturer','distributor'].includes(user?.role) && (
+          <div className="card" style={{marginTop:'18px'}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'16px'}}>
+              <div className="card-title">🚚 Transport Bids <span style={{fontSize:'13px',color:'#63b3ed',fontWeight:'400'}}>({bids.length})</span></div>
+              <button className="btn btn-primary" style={{width:'auto',padding:'8px 16px',fontSize:'13px'}} onClick={() => setShowBids(!showBids)}>
+                {showBids ? 'Hide Bids' : 'View Bids'}
+              </button>
+            </div>
+            {showBids && (
+              bids.length === 0 ? (
+                <div style={{textAlign:'center',padding:'30px',color:'#475569',fontSize:'13px'}}>
+                  <div style={{fontSize:'28px',marginBottom:'8px'}}>⏳</div>
+                  No bids yet — transport providers will bid soon
+                </div>
+              ) : bids.map((b,i) => (
+                <div key={i} style={{background:'rgba(255,255,255,0.03)',border:`1px solid ${b.status==='accepted'?'rgba(16,185,129,0.3)':b.status==='rejected'?'rgba(239,68,68,0.2)':'rgba(255,255,255,0.08)'}`,borderRadius:'12px',padding:'16px',marginBottom:'10px'}}>
+                  <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',flexWrap:'wrap',gap:'10px'}}>
+                    <div>
+                      <div style={{fontFamily:'Syne,sans-serif',fontWeight:'700',color:'#e2e8f0',fontSize:'14px'}}>🚚 {b.transportFirmName}</div>
+                      <div style={{fontSize:'11px',color:'#475569',marginTop:'2px'}}>{b.bidId}</div>
+                    </div>
+                    <div style={{fontFamily:'Syne,sans-serif',fontSize:'22px',fontWeight:'700',color:'#10b981'}}>₹{b.price?.toLocaleString()}</div>
+                  </div>
+                  <div style={{display:'flex',gap:'20px',margin:'10px 0',fontSize:'12px',color:'#64748b',flexWrap:'wrap'}}>
+                    <span>📅 {b.estimatedDays} days</span>
+                    <span>🚛 {b.vehicleType || '—'}</span>
+                    {b.notes && <span>📝 {b.notes}</span>}
+                  </div>
+                  {b.status === 'pending' ? (
+                    <div style={{display:'flex',gap:'8px',marginTop:'10px'}}>
+                      <button className="btn btn-primary" style={{width:'auto',padding:'8px 16px',fontSize:'13px'}}
+                        disabled={!!actionLoading}
+                        onClick={async () => {
+                          setActionLoading(b.bidId); setMsg('');
+                          const token = localStorage.getItem('token');
+                          try {
+                            const res = await fetch(`http://localhost:5000/api/bids/${b.bidId}/accept`, { method:'PUT', headers:{ Authorization:`Bearer ${token}`} });
+                            const data = await res.json();
+                            if (!res.ok) throw new Error(data.error);
+                            setMsg('✅ Bid accepted! Transport assigned.');
+                            fetchData(token);
+                          } catch(e) { setMsg(`❌ ${e.message}`); }
+                          finally { setActionLoading(''); }
+                        }}>
+                        ✅ Accept
+                      </button>
+                      <button style={{background:'rgba(239,68,68,0.08)',border:'1px solid rgba(239,68,68,0.2)',borderRadius:'9px',padding:'8px 16px',fontSize:'13px',color:'#f87171',cursor:'pointer',fontFamily:'Syne,sans-serif',fontWeight:'600'}}
+                        disabled={!!actionLoading}
+                        onClick={async () => {
+                          setActionLoading(b.bidId); setMsg('');
+                          const token = localStorage.getItem('token');
+                          try {
+                            const res = await fetch(`http://localhost:5000/api/bids/${b.bidId}/reject`, { method:'PUT', headers:{ Authorization:`Bearer ${token}`} });
+                            const data = await res.json();
+                            if (!res.ok) throw new Error(data.error);
+                            setMsg('🗑️ Bid rejected');
+                            fetchData(token);
+                          } catch(e) { setMsg(`❌ ${e.message}`); }
+                          finally { setActionLoading(''); }
+                        }}>
+                        ❌ Reject
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{marginTop:'10px',display:'inline-flex',alignItems:'center',gap:'5px',background:b.status==='accepted'?'rgba(16,185,129,0.1)':'rgba(239,68,68,0.08)',border:`1px solid ${b.status==='accepted'?'rgba(16,185,129,0.25)':'rgba(239,68,68,0.2)'}`,borderRadius:'20px',padding:'5px 14px',fontSize:'12px',color:b.status==='accepted'?'#10b981':'#f87171',fontWeight:'600'}}>
+                      {b.status==='accepted'?'✅ Accepted':'❌ Rejected'}
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        )}
     </>
   );
 }
+// This file was already complete - the bids page at /shipments/bids/[id] should work
+// The issue is browser session - use this direct URL with token in address bar

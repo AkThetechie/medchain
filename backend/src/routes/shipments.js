@@ -83,3 +83,15 @@ router.put('/:id/confirm', async (req, res) => {
 });
 
 module.exports = router;
+
+// Get all shipments
+router.get('/', async (req, res) => {
+  try {
+    const mongoose = require('mongoose');
+    const shipments = await mongoose.connection.collection('shipments')
+      .find({}).sort({ createdAt: -1 }).toArray();
+    res.json({ success: true, shipments });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});

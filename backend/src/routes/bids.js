@@ -18,10 +18,11 @@ const bidSchema = new mongoose.Schema({
 
 const Bid = mongoose.models.Bid || mongoose.model('Bid', bidSchema);
 
-// GET /api/bids/shipment/:shipmentId — all bids for a shipment
+// GET /api/bids/shipment/:shipmentId — all bids for a shipment (any authenticated user)
 router.get('/shipment/:shipmentId', async (req, res) => {
   try {
     const bids = await Bid.find({ shipmentId: req.params.shipmentId }).sort({ price: 1 });
+    console.log('Bids found for', req.params.shipmentId, ':', bids.length);
     res.json({ success: true, bids });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -43,14 +44,15 @@ router.get('/my', async (req, res) => {
 router.get('/open', async (req, res) => {
   try {
     if (req.user.role !== 'transport') return res.status(403).json({ error: 'Transport providers only' });
-    const Shipment = mongoose.model('Shipment');
-    // Get shipments with CREATED status (open for bidding)
-    const shipments = await Shipment.find({ status: 'CREATED' }).sort({ createdAt: -1 });
+    const mongoose = require('mongoose');
+    // Get CREATED shipments directly from collection
+    const shipments = await mongoose.connection.collection('shipments')
+      .find({ status: 'CREATED' }).sort({ createdAt: -1 }).toArray();
     // Attach bid count to each
     const withBids = await Promise.all(shipments.map(async s => {
       const bidCount = await Bid.countDocuments({ shipmentId: s.shipmentId });
       const myBid = await Bid.findOne({ shipmentId: s.shipmentId, transportFirmId: req.user.firmId });
-      return { ...s.toObject(), bidCount, myBid: myBid || null };
+      return { ...s, bidCount, myBid: myBid || null };
     }));
     res.json({ success: true, shipments: withBids });
   } catch (err) {
@@ -61,7 +63,7 @@ router.get('/open', async (req, res) => {
 // POST /api/bids — submit a bid
 router.post('/', async (req, res) => {
   try {
-    if (req.user.role !== 'transport') return res.status(403).json({ error: 'Only transport providers can bid' });
+    if (req.user.role !== 'transport') { console.log('Role check failed, user role:', req.user.role); return res.status(403).json({ error: 'Only transport providers can bid' }); }
     const { shipmentId, price, estimatedDays, vehicleType, notes } = req.body;
     if (!shipmentId || !price || !estimatedDays) return res.status(400).json({ error: 'shipmentId, price, estimatedDays required' });
 
